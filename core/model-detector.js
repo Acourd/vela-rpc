@@ -756,14 +756,16 @@ export function extractModelFromTomlOrYaml(raw, explicitProfile = null, format =
     const kvRegex = effectiveFormat === 'yaml'
       ? /^["']?([A-Za-z0-9_][A-Za-z0-9_.-]*)["']?\s*(:)\s+(?:(?:&[^\s,[\]{}]+|!(?:<[^>]*>|[^\s,[\]{}]*))\s+)*("(?:\\.|[^"\\])*"|'[^']*'|[A-Za-z0-9_./:-]+)\s*(?:#.*)?$/
       : effectiveFormat === 'toml'
-        ? /^["']?([A-Za-z0-9_][A-Za-z0-9_.-]*)["']?\s*(=)\s*("(?:\\.|[^"\\])*"|'[^']*'|[A-Za-z0-9_./:-]+)\s*(?:#.*)?$/
+        ? /^((["']?)[A-Za-z0-9_][A-Za-z0-9_.-]*\2)\s*(=)\s*("(?:\\.|[^"\\])*"|'[^']*'|[A-Za-z0-9_./:-]+)\s*(?:#.*)?$/
         : /^["']?([A-Za-z0-9_][A-Za-z0-9_.-]*)["']?\s*([:=])\s*("(?:\\.|[^"\\])*"|'[^']*'|[A-Za-z0-9_./:-]+)\s*(?:#.*)?$/;
 
     const kvMatch = line.match(kvRegex);
     if (kvMatch) {
-      const key = kvMatch[1].trim();
-      const sep = kvMatch[2];
-      const val = decodeTomlValueString(kvMatch[3]);
+      const rawKeyToken = kvMatch[1].trim();
+      const isQuotedTomlKey = effectiveFormat === 'toml' && (rawKeyToken.startsWith('"') || rawKeyToken.startsWith("'"));
+      const key = isQuotedTomlKey ? decodeTomlValueString(rawKeyToken) : rawKeyToken;
+      const sep = effectiveFormat === 'toml' ? kvMatch[3] : kvMatch[2];
+      const val = decodeTomlValueString(effectiveFormat === 'toml' ? kvMatch[4] : kvMatch[3]);
       let targetSection = currentSection;
       if (sep === ':' && !isTomlSection) {
         if (yamlStack.length > 0) {
@@ -776,7 +778,9 @@ export function extractModelFromTomlOrYaml(raw, explicitProfile = null, format =
         yamlStack.push({ indent, key: '__scalar_cont__', blockScalar: true });
       }
       if (!sections[targetSection]) sections[targetSection] = {};
-      sections[targetSection][key] = val;
+      // Preserve quoted literal key identity so `"model.name"` never collides with dotted `model.name`
+      const storeKey = (isQuotedTomlKey && key.includes('.')) ? `"${key}"` : key;
+      sections[targetSection][storeKey] = val;
     }
   }
 

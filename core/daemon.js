@@ -430,8 +430,17 @@ export class AcourdDaemon extends EventEmitter {
               : null;
             const winnerHarness = resolveHarness(winner.payload);
             const winnerClientId = this._resolveClientId(winnerHarness, winner.source, winner.payload);
+            const needsFailoverSwitch = !this.explicitClientId && this.ipc && this.ipc.clientId !== winnerClientId;
+            if (needsFailoverSwitch) {
+              this.ipc.clientId = winnerClientId;
+              if (this.ipc.connected) {
+                this.ipc.disconnect();
+              }
+            }
             const failoverResult = this.stateEngine.processEvent({ ...winner.payload, forceImmediate: true });
-            this._syncIpcClientId(winnerClientId);
+            if (needsFailoverSwitch) {
+              this._connectIpc().catch(() => {});
+            }
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ ok: true, released: true, promotedSession: winner.sessionKey, ...failoverResult }));
             return;

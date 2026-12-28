@@ -251,9 +251,12 @@ export function sanitizePrivacy(text, options = {}) {
   // 1-3. Paths, sensitive filenames, API keys, Bearer tokens, KV pairs, URL credentials
   sanitized = redactTextPrimitives(sanitized);
 
-  // 4. Project stealth mode
+  // 4. Project stealth mode (linear scan, no backtracking)
   if (options.stealthMode) {
-    sanitized = sanitized.replace(/(?:repo|project|workspace):\s*[^•|\n]+?(\s*(?:[•|\n]|$))/i, 'Workspace: [Private]$1');
+    sanitized = sanitized.replace(/(?:repo|project|workspace):\s*([^•|\n]+)/i, (_, val) => {
+      const trailingWs = val.match(/[ \t]+$/)?.[0] || '';
+      return `Workspace: [Private]${trailingWs}`;
+    });
   }
 
   return sanitized;

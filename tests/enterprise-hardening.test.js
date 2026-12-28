@@ -545,6 +545,7 @@ export async function runEnterpriseHardeningTests() {
   assert.strictEqual(parseWorkspaceUri('file:///%%ZZ').dir, null);
 
   assert.strictEqual(extractModelFromTomlOrYaml('model.default = "gpt-5"', null, 'toml'), 'gpt-5');
+  assert.strictEqual(extractModelFromTomlOrYaml('"model.name" = "alias"\n[model]\ndefault = "gpt-5"\n', null, 'toml'), 'gpt-5');
   assert.strictEqual(extractModelFromTomlOrYaml('[model]\nname = "gpt-5"', null, 'toml'), 'gpt-5');
   assert.strictEqual(extractModelFromTomlOrYaml('model:\n  name: deepseek/deepseek-v4\n', null, 'yaml'), 'deepseek/deepseek-v4');
 

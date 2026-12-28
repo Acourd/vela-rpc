@@ -199,14 +199,28 @@ export class ConfigManager {
 
   save() {
     if (!this.configPath) return false;
-    const tmpPath = `${this.configPath}.${process.pid}.tmp`;
+    let targetPath = this.configPath;
+    let existingMode = null;
     try {
-      const dir = path.dirname(this.configPath);
+      const lst = fs.lstatSync(this.configPath);
+      if (lst.isSymbolicLink()) {
+        targetPath = fs.realpathSync(this.configPath);
+      }
+      const st = fs.statSync(targetPath);
+      existingMode = st.mode & 0o777;
+    } catch (_) {}
+
+    const tmpPath = `${targetPath}.${process.pid}.tmp`;
+    try {
+      const dir = path.dirname(targetPath);
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
-      fs.writeFileSync(tmpPath, JSON.stringify(this.config, null, 2), 'utf8');
-      fs.renameSync(tmpPath, this.configPath);
+      fs.writeFileSync(tmpPath, JSON.stringify(this.config, null, 2), {
+        encoding: 'utf8',
+        ...(existingMode !== null ? { mode: existingMode } : {}),
+      });
+      fs.renameSync(tmpPath, targetPath);
       return true;
     } catch (_) {
       try {
