@@ -109,7 +109,7 @@ Icons in this table adapt to your GitHub theme. The example models reflect live 
 <details>
 <summary>Antigravity 2.0, Antigravity IDE, Hermes, Codex and CLI usage</summary>
 
-Each harness ships an adapter under `adapters/<harness>/adapter.js` or can send events directly from the CLI:
+Harnesses with dedicated adapters live under `adapters/<harness>/` (`adapter.js` or `hook.js`), and any harness can also send events directly via HTTP or CLI:
 
 ```bash
 node adapters/antigravity/hook.js intent "Architecture review"
@@ -123,7 +123,7 @@ node bin/acourd.js clear
 <details>
 <summary>Presets, custom Discord Client IDs and architecture</summary>
 
-- Presets: `autonomous`, `linear`, `studio`, `stealth`, `hacker`, and `custom` (`node bin/acourd.js preset autonomous`).
+- Presets: `autonomous`, `telemetry`, `linear`, `studio`, `stealth`, `hacker`, and `custom` (`node bin/acourd.js preset autonomous`).
 - Custom Discord app titles: register your own Discord Application IDs and set them with `--antigravity-id`, `--claude-id`, or `--hermes-id`.
 - Transport & safety: loopback HTTP server (`127.0.0.1:19452`) bridged to native 8-byte little-endian Discord IPC (Windows Named Pipes and Unix Domain Sockets, including Flatpak and Vesktop), 15s debounce, 90s multi-session priority lease, 5-minute stale cleanup, secret redaction before templating, and 128-byte UTF-8 boundary truncation.
 

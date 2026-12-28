@@ -40,7 +40,7 @@ export function truncateUtf8(str, maxBytes = DISCORD_LIMITS.MAX_FIELD_BYTES) {
   return accumulated;
 }
 
-const SECRET_KEY_PATTERN = /^(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|secret[_-]?key|secret|token|password|passwd|authorization)$/i;
+const SECRET_KEY_PATTERN = /^(?:token|(?:[a-z0-9]+[_-])*?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|secret[_-]?key|secret|password|passwd|authorization))$/i;
 
 function decodeUnicodeEscapes(str) {
   return str.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
@@ -59,21 +59,23 @@ function redactTextPrimitives(input) {
   sanitized = sanitized.replace(/\.env(?:\.[\w.-]+)?/gi, '[REDACTED_ENV]');
   sanitized = sanitized.replace(/(?:id_rsa|id_ed25519|id_ecdsa|\.pem|\.key)\b/gi, '[REDACTED_KEY]');
   // 3. API keys, Bearer tokens, URL credentials, and KV secret assignments
-  sanitized = sanitized.replace(/(?:ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|ghu_[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, '[REDACTED_TOKEN]');
-  sanitized = sanitized.replace(/(?:sk-ant-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{30,}|xox[baprs]-[0-9A-Za-z-]{10,}|AKIA[0-9A-Z]{16})/g, '[REDACTED_TOKEN]');
+  sanitized = sanitized.replace(/(?:ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|ghu_[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|npm_[A-Za-z0-9]{30,})/g, '[REDACTED_TOKEN]');
+  sanitized = sanitized.replace(/(?:sk-ant-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{30,}|xox[baprsce]-[0-9A-Za-z-]{10,}|A[KS]IA[0-9A-Z]{16})/g, '[REDACTED_TOKEN]');
   sanitized = sanitized.replace(/\bBearer\s+\S+/gi, 'Bearer [REDACTED_TOKEN]');
-  sanitized = sanitized.replace(
-    /(["']?)([A-Za-z0-9_\\-]+)\1(\s*[:=]\s*)("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*|'(?:\\[\s\S]|[^'\\])*|[^\s"'`,}\]]+)/g,
-    (full, q, rawKey, sep, rawVal) => {
-      const decodedKey = decodeUnicodeEscapes(rawKey);
-      if (SECRET_KEY_PATTERN.test(decodedKey)) {
-        if (rawVal.startsWith('"')) return `${decodedKey}="[REDACTED_TOKEN]"`;
-        if (rawVal.startsWith("'")) return `${decodedKey}='[REDACTED_TOKEN]'`;
-        return `${decodedKey}=[REDACTED_TOKEN]`;
+  if (sanitized.includes(':') || sanitized.includes('=')) {
+    sanitized = sanitized.replace(
+      /(?<![A-Za-z0-9_\\-])(["']?)([A-Za-z0-9_\\-]+)\1(\s*[:=]\s*)(\[REDACTED_TOKEN\]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*|'(?:\\[\s\S]|[^'\\])*|[^\s"'`,}\]]+)/g,
+      (full, q, rawKey, sep, rawVal) => {
+        const decodedKey = decodeUnicodeEscapes(rawKey);
+        if (SECRET_KEY_PATTERN.test(decodedKey)) {
+          if (rawVal.startsWith('"')) return `${decodedKey}="[REDACTED_TOKEN]"`;
+          if (rawVal.startsWith("'")) return `${decodedKey}='[REDACTED_TOKEN]'`;
+          return `${decodedKey}=[REDACTED_TOKEN]`;
+        }
+        return full;
       }
-      return full;
-    }
-  );
+    );
+  }
   sanitized = sanitized.replace(
     /((?:h\s*t\s*t\s*p(?:\s*s)?|w\s*s(?:\s*s)?|\b[a-z](?:[\t\r\n]*[a-z0-9+.-])*)\s*:\s*\/\s*\/)[^/?#]+@(?=\s*(?:[^/?#\s@]|[\t\r\n])+)/gi,
     '$1[REDACTED]@'
@@ -251,7 +253,7 @@ export function sanitizePrivacy(text, options = {}) {
 
   // 4. Project stealth mode
   if (options.stealthMode) {
-    sanitized = sanitized.replace(/(?:repo|project|workspace):\s*[^•|\n]+/i, 'Workspace: [Private]');
+    sanitized = sanitized.replace(/(?:repo|project|workspace):\s*[^•|\n]+?(\s*(?:[•|\n]|$))/i, 'Workspace: [Private]$1');
   }
 
   return sanitized;
@@ -528,7 +530,10 @@ export class StateEngine extends EventEmitter {
       d: activity.details || '',
       s: activity.state || '',
       li: activity.assets?.large_image || '',
+      lt: activity.assets?.large_text || '',
       si: activity.assets?.small_image || '',
+      st: activity.assets?.small_text || '',
+      b: activity.buttons || null,
       t: activity.timestamps?.start || 0,
     });
     if (sig === this.lastDispatchedKey && this.activeActivity) {

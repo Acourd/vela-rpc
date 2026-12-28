@@ -109,7 +109,7 @@ Los iconos de esta tabla cambian automáticamente entre modo oscuro y claro. Los
 <details>
 <summary>Antigravity 2.0, Antigravity IDE, Hermes, Codex y uso por CLI</summary>
 
-Cada arnés dispone de su adaptador en `adapters/<arnés>/adapter.js` y también puedes enviar eventos directos desde la línea de comandos:
+Los arneses con adaptador dedicado viven en `adapters/<arnés>/` (`adapter.js` o `hook.js`), y cualquier arnés también puede enviar eventos por HTTP o CLI:
 
 ```bash
 node adapters/antigravity/hook.js intent "Revisión de arquitectura"
@@ -123,7 +123,7 @@ node bin/acourd.js clear
 <details>
 <summary>Presets, Client IDs propios y arquitectura interna</summary>
 
-- Presets disponibles: `autonomous`, `linear`, `studio`, `stealth`, `hacker` y `custom` (`node bin/acourd.js preset autonomous`).
+- Presets disponibles: `autonomous`, `telemetry`, `linear`, `studio`, `stealth`, `hacker` y `custom` (`node bin/acourd.js preset autonomous`).
 - Títulos propios en Discord: registra tus propios Application IDs y aplícalos con `--antigravity-id`, `--claude-id` o `--hermes-id`.
 - Transporte y seguridad: servidor HTTP local (`127.0.0.1:19452`) conectado por IPC binario nativo de 8 bytes little-endian a Discord (Named Pipes en Windows y Unix Domain Sockets en Linux/macOS, incluyendo Flatpak y Vesktop), control de frecuencia cada 15 s, lease de prioridad de 90 s entre sesiones, limpieza tras 5 min de inactividad, redacción de secretos antes de renderizar plantillas y truncado UTF-8 seguro a 128 bytes.
 

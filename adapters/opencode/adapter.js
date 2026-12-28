@@ -6,7 +6,6 @@
 import path from 'node:path';
 import { COGNITIVE_STATES } from '../../core/constants.js';
 import { HARNESS_IDS, HARNESSES } from '../../core/harnesses.js';
-import { formatModelName } from '../../core/antigravity-telemetry.js';
 import { detectDynamicModel } from '../../core/model-detector.js';
 
 export function translateOpenCodeEvent(eventType, payload = {}, cwd = process.cwd(), options = {}) {

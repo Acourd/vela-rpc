@@ -86,9 +86,10 @@ export class AcourdClient {
           timeout: this.timeoutMs,
         },
         (res) => {
-          let raw = '';
-          res.on('data', (c) => { raw += c; });
+          const chunks = [];
+          res.on('data', (c) => { chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)); });
           res.on('end', () => {
+            const raw = Buffer.concat(chunks).toString('utf8');
             try {
               resolve(JSON.parse(raw));
             } catch (_) {

@@ -99,7 +99,14 @@ async function main() {
   let customClientId = null;
 
   for (let i = 0; i < args.length; i += 1) {
-    if (args[i] === '--port' && args[i + 1]) customPort = parseInt(args[i + 1], 10);
+    if (args[i] === '--port' && args[i + 1]) {
+      const parsedPort = Number(args[i + 1]);
+      if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+        console.error(`Error: invalid --port value "${args[i + 1]}" (must be an integer between 1 and 65535).`);
+        process.exit(1);
+      }
+      customPort = parsedPort;
+    }
     if (args[i] === '--client-id' && args[i + 1]) customClientId = args[i + 1];
   }
 
@@ -202,6 +209,7 @@ async function main() {
         state,
         details,
         project,
+        ...(customClientId ? { clientId: customClientId } : {}),
         forceImmediate: true,
       });
 
@@ -223,7 +231,7 @@ async function main() {
           console.log(`  • ${p.id.padEnd(10)} — ${p.description}`);
           console.log(`                 Details: "${p.detailsTemplate}" | State: "${p.stateTemplate}"`);
         }
-        console.log('\nUsage: acourd preset <linear|studio|stealth|hacker|custom>');
+        console.log('\nUsage: acourd preset <autonomous|telemetry|linear|studio|stealth|hacker|custom>');
         return;
       }
 
@@ -311,7 +319,7 @@ Commands:
   start              Launch daemon silently in background
   stop               Stop running background daemon
   daemon             Run daemon in foreground
-  preset <name>      Switch visual copy preset (autonomous, linear, studio, stealth, hacker, custom)
+  preset <name>      Switch visual copy preset (autonomous, telemetry, linear, studio, stealth, hacker, custom)
   config [options]   View or customize dynamic presence templates and icon packs
                      Options: --icon-style <classic|light|titanium> --lang <es|en>
                               --details "<tpl>" --state "<tpl>" --emojis <on|off> --elapsed <on|off> --reset

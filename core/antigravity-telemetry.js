@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { COGNITIVE_STATES } from './constants.js';
 
 const ANTIGRAVITY_DIR = path.join(os.homedir(), '.gemini', 'antigravity');
@@ -115,8 +115,13 @@ export function formatModelName(rawModel) {
     return null;
   }
 
-  const cleaned = trimmed.replace(/^MODEL_/i, '').replace(/_/g, '-');
-  const parts = cleaned.split('-').filter(Boolean);
+  let normalized = trimmed
+    .replace(/^MODEL_/i, '')
+    .replace(/^(?:[^/]+\/)+/, '')   // strip provider prefixes like openrouter/anthropic/
+    .replace(/:[a-z0-9_-]+$/i, '')  // strip routing tags like :free, :thinking
+    .replace(/-\d{8}$/, '')         // strip trailing YYYYMMDD model snapshot dates
+    .replace(/_/g, '-');
+  const parts = normalized.split('-').filter(Boolean);
   if (parts.length > 1 && EFFORT_LEVELS.has(parts[parts.length - 1].toLowerCase())) {
     parts.pop();
   }
@@ -142,7 +147,8 @@ export function formatModelName(rawModel) {
  * Extracts exact active model from a conversation's SQLite `gen_metadata` table.
  */
 export async function readConversationModel(conversationId, conversationsDir = DEFAULT_CONVERSATIONS_DIR) {
-  if (!conversationId) return null;
+  if (!conversationId || typeof conversationId !== 'string') return null;
+  if (!/^[0-9a-f-]{36}$/i.test(conversationId)) return null;
   const dbPath = path.join(conversationsDir, `${conversationId}.db`);
   if (!fs.existsSync(dbPath)) return null;
 
@@ -244,6 +250,8 @@ export function parseWorkspaceUri(uriStr) {
     let localPath = decodeURIComponent(cleaned.replace(/^file:\/\/\//, ''));
     if (process.platform === 'win32') {
       localPath = localPath.replace(/\//g, '\\');
+    } else if (!localPath.startsWith('/')) {
+      localPath = `/${localPath}`;
     }
     const name = path.basename(localPath) || null;
     return { dir: localPath, name };
@@ -273,7 +281,7 @@ export function readSelectedModel(statePath = DEFAULT_STATE_PATH) {
 export function detectGitBranch(dir) {
   if (!dir || !fs.existsSync(dir)) return null;
   try {
-    const branch = execSync('git rev-parse --abbrev-ref HEAD', {
+    const branch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
       cwd: dir,
       stdio: ['ignore', 'pipe', 'ignore'],
       encoding: 'utf8',

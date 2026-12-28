@@ -58,9 +58,10 @@ function isUsableModel(val) {
 }
 
 function extractModelFromJson(raw) {
-  if (!raw) return null;
+  if (!raw || typeof raw !== 'string') return null;
   try {
-    const data = JSON.parse(raw);
+    const data = JSON.parse(raw.replace(/^\uFEFF/, ''));
+    if (!data || typeof data !== 'object') return null;
     const candidates = [
       data.active_model,
       data.activeModel,
@@ -781,7 +782,9 @@ export function extractModelFromTomlOrYaml(raw, explicitProfile = null, format =
 
   const pickModel = (obj, allowDefault = false) => {
     if (!obj) return null;
-    const keys = allowDefault ? ['active_model', 'default_model', 'model', 'default'] : ['active_model', 'default_model', 'model'];
+    const keys = allowDefault
+      ? ['active_model', 'default_model', 'model', 'default', 'name', 'id']
+      : ['active_model', 'default_model', 'model'];
     for (const k of keys) {
       if (isUsableModel(obj[k])) return obj[k];
     }
@@ -800,6 +803,11 @@ export function extractModelFromTomlOrYaml(raw, explicitProfile = null, format =
 
   const rootModel = pickModel(sections[ROOT_KEY]);
   if (rootModel) return rootModel;
+
+  const rootDotted = sections[ROOT_KEY]['model.default']
+    || sections[ROOT_KEY]['model.name']
+    || sections[ROOT_KEY]['model.id'];
+  if (isUsableModel(rootDotted)) return rootDotted;
 
   return pickModel(sections[JSON.stringify(['default'])]) || pickModel(sections[JSON.stringify(['model'])], true) || null;
 }

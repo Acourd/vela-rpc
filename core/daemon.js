@@ -134,10 +134,44 @@ export class AcourdDaemon extends EventEmitter {
     if (this.reconnectTimer || this.isShuttingDown) return;
     this.reconnectTimer = setTimeout(async () => {
       this.reconnectTimer = null;
-      if (!this.ipc.connected && !this.isShuttingDown) {
+      if (this.ipc && !this.ipc.connected && !this.isShuttingDown) {
         await this._connectIpc();
       }
     }, 5000);
+  }
+
+  _resolveClientId(harness, source, payload = {}) {
+    const isValidClientId = (v) => typeof v === 'string' && v.trim().length > 0 && /^\d{10,25}$/.test(v.trim());
+    const configuredIds = this.configManager?.getEffective()?.clientIds || {};
+    const aliasKey = harness.id === 'claude-code'
+      ? 'claude'
+      : (harness.id.startsWith('antigravity') ? 'antigravity' : null);
+
+    const candidates = [
+      payload.clientId,
+      configuredIds[harness.id],
+      configuredIds[source],
+      aliasKey ? configuredIds[aliasKey] : null,
+    ];
+    for (const c of candidates) {
+      if (isValidClientId(c)) return c.trim();
+    }
+
+    return (source === 'claude' || harness.id === 'claude-code')
+      ? KNOWN_CLIENT_IDS.CLAUDE_CODE
+      : (process.env.DISCORD_CLIENT_ID || harness.defaultClientId);
+  }
+
+  _syncIpcClientId(targetClientId) {
+    const needsClientSwitch = !this.explicitClientId && this.ipc && this.ipc.clientId !== targetClientId;
+    if (needsClientSwitch) {
+      this.ipc.clientId = targetClientId;
+      if (this.ipc.connected) {
+        this.ipc.disconnect();
+      }
+      this._connectIpc().catch(() => {});
+    }
+    return needsClientSwitch;
   }
 
   _clearReconnect() {
@@ -203,8 +237,49 @@ export class AcourdDaemon extends EventEmitter {
       return;
     }
 
-    // Allow local studio/preview.html to communicate with loopback daemon
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    // Block DNS rebinding: only accept well-formed loopback Host headers
+    const hostHeader = String(req.headers.host || '').trim().toLowerCase();
+    let hostNoPort = '';
+    if (hostHeader) {
+      if (hostHeader.startsWith('[')) {
+        const closeIdx = hostHeader.indexOf(']');
+        if (closeIdx === -1) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Forbidden: malformed Host header' }));
+          return;
+        }
+        hostNoPort = hostHeader.slice(0, closeIdx + 1);
+      } else {
+        hostNoPort = hostHeader.split(':')[0];
+      }
+      if (hostNoPort !== '127.0.0.1' && hostNoPort !== 'localhost' && hostNoPort !== '[::1]') {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Forbidden: loopback host only' }));
+        return;
+      }
+    }
+
+    // Allow only explicit loopback origins (reject Origin: null to prevent sandboxed iframe / data: CSRF)
+    const origin = req.headers.origin;
+    const isAllowedOrigin = (orig) => {
+      if (!orig || orig === 'null') return false;
+      try {
+        const u = new URL(orig);
+        return (u.protocol === 'http:' || u.protocol === 'https:')
+          && (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]');
+      } catch (_) {
+        return false;
+      }
+    };
+    if (origin) {
+      if (!isAllowedOrigin(origin)) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Forbidden: untrusted origin' }));
+        return;
+      }
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+    }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     if (req.method === 'OPTIONS') {
@@ -291,7 +366,10 @@ export class AcourdDaemon extends EventEmitter {
         const now = Date.now();
         this.lastActivityEventAt = now;
 
-        const rawSessionId = payload.sessionId || payload.session_id || null;
+        const candidateSid = payload.sessionId ?? payload.session_id ?? null;
+        const rawSessionId = (typeof candidateSid === 'string' || typeof candidateSid === 'number')
+          ? String(candidateSid).trim() || null
+          : null;
         const sessionKey = rawSessionId ? `${canonicalSource}:${rawSessionId}` : canonicalSource;
         const normalizedEventState = String(payload.state || payload.cognitiveState || 'idle').toLowerCase();
         const isIdleEvent = normalizedEventState === 'idle';
@@ -350,7 +428,10 @@ export class AcourdDaemon extends EventEmitter {
             this.activeLease = winner.active
               ? { sessionKey: winner.sessionKey, source: winner.source, expiresAt: now + 90_000 }
               : null;
+            const winnerHarness = resolveHarness(winner.payload);
+            const winnerClientId = this._resolveClientId(winnerHarness, winner.source, winner.payload);
             const failoverResult = this.stateEngine.processEvent({ ...winner.payload, forceImmediate: true });
+            this._syncIpcClientId(winnerClientId);
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ ok: true, released: true, promotedSession: winner.sessionKey, ...failoverResult }));
             return;
@@ -369,7 +450,7 @@ export class AcourdDaemon extends EventEmitter {
           return;
         }
 
-        // Track live session state
+        // Track live session state (bounded to prevent unbounded growth from unique session floods)
         this.sessions.set(sessionKey, {
           sessionKey,
           source,
@@ -377,6 +458,15 @@ export class AcourdDaemon extends EventEmitter {
           payload: enrichedPayload,
           lastSeenAt: now,
         });
+        const MAX_TRACKED_SESSIONS = 100;
+        if (this.sessions.size > MAX_TRACKED_SESSIONS) {
+          const sortedKeys = [...this.sessions.values()]
+            .filter((s) => !this.activeLease || s.sessionKey !== this.activeLease.sessionKey)
+            .sort((a, b) => a.lastSeenAt - b.lastSeenAt);
+          while (this.sessions.size > MAX_TRACKED_SESSIONS && sortedKeys.length > 0) {
+            this.sessions.delete(sortedKeys.shift().sessionKey);
+          }
+        }
 
         // Rule 2: Never let an idle session displace another live active session holding a valid lease
         if (
@@ -402,12 +492,7 @@ export class AcourdDaemon extends EventEmitter {
           this.activeLease = null;
         }
 
-        const configuredIds = this.configManager?.getEffective()?.clientIds || {};
-        const targetClientId = payload.clientId
-          || configuredIds[harness.id]
-          || configuredIds[source]
-          || (source === 'claude' ? KNOWN_CLIENT_IDS.CLAUDE_CODE : (process.env.DISCORD_CLIENT_ID || harness.defaultClientId));
-
+        const targetClientId = this._resolveClientId(harness, source, payload);
         const needsClientSwitch = !this.explicitClientId && this.ipc && this.ipc.clientId !== targetClientId;
 
         // Process event first so stateEngine.activeActivity is ready when the new IPC handshake finishes
@@ -416,11 +501,7 @@ export class AcourdDaemon extends EventEmitter {
         );
 
         if (needsClientSwitch) {
-          this.ipc.clientId = targetClientId;
-          if (this.ipc.connected) {
-            this.ipc.disconnect();
-          }
-          this._connectIpc().catch(() => {});
+          this._syncIpcClientId(targetClientId);
         }
 
           res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -463,18 +544,25 @@ export class AcourdDaemon extends EventEmitter {
   }
 
   _parseJsonBody(req, res, callback) {
-    let raw = '';
+    const chunks = [];
+    let totalBytes = 0;
     let exceeded = false;
 
     req.on('data', (chunk) => {
       if (exceeded) return;
-      raw += chunk;
-      if (raw.length > DAEMON_CONFIG.MAX_PAYLOAD_SIZE_BYTES) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > DAEMON_CONFIG.MAX_PAYLOAD_SIZE_BYTES) {
         exceeded = true;
-        res.writeHead(413, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Payload too large' }));
-        req.destroy();
+        chunks.length = 0;
+        req.pause();
+        if (!res.headersSent) {
+          res.writeHead(413, { 'Content-Type': 'application/json', Connection: 'close' });
+          res.end(JSON.stringify({ error: 'Payload too large' }));
+        }
+        return;
       }
+      chunks.push(buf);
     });
 
     req.on('error', () => {});
@@ -482,6 +570,7 @@ export class AcourdDaemon extends EventEmitter {
     req.on('end', () => {
       if (exceeded) return;
       try {
+        const raw = Buffer.concat(chunks).toString('utf8');
         const data = raw.trim() ? JSON.parse(raw) : {};
         if (!data || typeof data !== 'object' || Array.isArray(data)) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -600,6 +689,7 @@ export class AcourdDaemon extends EventEmitter {
       stdio: 'ignore',
       windowsHide: true,
     });
+    child.on('error', () => {});
     child.unref();
 
     // Poll until ready (max 3000ms)

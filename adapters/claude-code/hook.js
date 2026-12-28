@@ -55,7 +55,7 @@ export function readClaudeSessionModel(payload = {}) {
 
   if (safePayload.transcript_path && fs.existsSync(safePayload.transcript_path)) {
     candidates.push({ filePath: safePayload.transcript_path, exactFileMatch: !requestedSid || path.basename(safePayload.transcript_path, '.jsonl') === String(requestedSid) });
-  } else if (requestedSid) {
+  } else if (requestedSid && /^[A-Za-z0-9._-]+$/.test(String(requestedSid)) && !String(requestedSid).includes('..')) {
     const projectsDir = path.join(CLAUDE_DIR, 'projects');
     if (fs.existsSync(projectsDir)) {
       try {
@@ -156,20 +156,25 @@ export function formatClaudeTool(toolName, toolInput) {
   if (!toolName) return 'Tool Execution';
   const name = String(toolName).toLowerCase();
 
+  const safeFileName = (input) => {
+    const file = input?.file_path ?? input?.path;
+    return typeof file === 'string' && file ? path.basename(file) : '';
+  };
+
   if (name === 'edit' || name === 'strreplace' || name === 'file_edit') {
-    const file = toolInput?.file_path || toolInput?.path || '';
-    return file ? `Editing ${path.basename(file)}` : 'Editing code';
+    const base = safeFileName(toolInput);
+    return base ? `Editing ${base}` : 'Editing code';
   }
   if (name === 'write' || name === 'file_write') {
-    const file = toolInput?.file_path || toolInput?.path || '';
-    return file ? `Writing ${path.basename(file)}` : 'Creating file';
+    const base = safeFileName(toolInput);
+    return base ? `Writing ${base}` : 'Creating file';
   }
   if (name === 'read' || name === 'file_read') {
-    const file = toolInput?.file_path || toolInput?.path || '';
-    return file ? `Reading ${path.basename(file)}` : 'Reading code';
+    const base = safeFileName(toolInput);
+    return base ? `Reading ${base}` : 'Reading code';
   }
   if (name === 'bash' || name === 'command' || name === 'exec') {
-    const cmd = toolInput?.command || '';
+    const cmd = typeof toolInput?.command === 'string' ? toolInput.command : '';
     const cmdHead = cmd.trim().split(/\s+/)[0] || 'terminal';
     return `Terminal: ${cmdHead}`;
   }
@@ -185,23 +190,24 @@ export function formatClaudeTool(toolName, toolInput) {
  * Strict Privacy: NEVER includes `payload.prompt` text.
  */
 export function translateClaudeEvent(hookName, payload = {}, cwd = process.cwd()) {
-  const effectiveCwd = payload.cwd || cwd || process.cwd();
+  const safePayload = (payload && typeof payload === 'object') ? payload : {};
+  const effectiveCwd = safePayload.cwd || cwd || process.cwd();
   const projectName = path.basename(effectiveCwd) || 'Workspace';
   const branch = detectGitBranch(effectiveCwd) || undefined;
 
-  const detectedModel = payload.model
-    || payload.model_name
-    || readClaudeSessionModel(payload)
+  const detectedModel = safePayload.model
+    || safePayload.model_name
+    || readClaudeSessionModel(safePayload)
     || process.env.ANTHROPIC_MODEL
     || null;
   const model = detectedModel ? formatModelName(detectedModel) : null;
 
-  const sessionId = payload.sessionId || payload.session_id || undefined;
-  const sessionTitle = payload.session_name
-    || (payload.session_id ? readClaudeSessionName(payload.session_id) : null)
+  const sessionId = safePayload.sessionId || safePayload.session_id || undefined;
+  const sessionTitle = safePayload.session_name
+    || (safePayload.session_id ? readClaudeSessionName(safePayload.session_id) : null)
     || undefined;
 
-  const eventName = (hookName || payload.hook_event_name || 'unknown').toLowerCase();
+  const eventName = (hookName || safePayload.hook_event_name || 'unknown').toLowerCase();
 
   const base = {
     source: 'claude',
@@ -235,14 +241,14 @@ export function translateClaudeEvent(hookName, payload = {}, cwd = process.cwd()
       };
 
     case 'pretooluse': {
-      const toolDesc = formatClaudeTool(payload.tool_name, payload.tool_input);
-      const isTestTool = /test|verify|check|eval/i.test(payload.tool_name || '') ||
-        /test|verify|npm test|vitest|jest|cargo test/i.test(payload.tool_input?.command || '');
+      const toolDesc = formatClaudeTool(safePayload.tool_name, safePayload.tool_input);
+      const isTestTool = /test|verify|check|eval/i.test(safePayload.tool_name || '') ||
+        /test|verify|npm test|vitest|jest|cargo test/i.test(typeof safePayload.tool_input?.command === 'string' ? safePayload.tool_input.command : '');
 
       return {
         ...base,
         state: isTestTool ? COGNITIVE_STATES.VERIFYING : COGNITIVE_STATES.TOOL_CALL,
-        tool: payload.tool_name,
+        tool: safePayload.tool_name,
         details: toolDesc,
       };
     }

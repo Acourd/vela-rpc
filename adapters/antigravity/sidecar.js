@@ -4,10 +4,10 @@
  * presence heartbeat for Antigravity IDE and CLI sessions.
  */
 
-import { execSync } from 'node:child_process';
 import path from 'node:path';
 import { AcourdClient } from '../generic-client.js';
 import { COGNITIVE_STATES } from '../../core/constants.js';
+import { detectGitBranch } from '../../core/antigravity-telemetry.js';
 
 export class AntigravitySidecar {
   constructor(options = {}) {
@@ -19,17 +19,7 @@ export class AntigravitySidecar {
   }
 
   detectGitInfo() {
-    try {
-      const branch = execSync('git rev-parse --abbrev-ref HEAD', {
-        cwd: this.workspaceDir,
-        stdio: ['ignore', 'pipe', 'ignore'],
-        encoding: 'utf8',
-        timeout: 1000,
-      }).trim();
-      return (branch && branch !== 'HEAD') ? branch : null;
-    } catch (_) {
-      return null;
-    }
+    return detectGitBranch(this.workspaceDir);
   }
 
   async heartbeat() {
@@ -47,6 +37,7 @@ export class AntigravitySidecar {
   }
 
   start() {
+    if (this.timer) return;
     this.heartbeat();
     this.timer = setInterval(() => this.heartbeat(), this.pollIntervalMs);
   }

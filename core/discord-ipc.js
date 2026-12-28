@@ -5,9 +5,7 @@
  */
 
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
-import fs from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { OPCODES, RPC_COMMANDS, RPC_EVENTS, DEFAULT_CLIENT_ID, DAEMON_CONFIG } from './constants.js';
 
@@ -178,7 +176,9 @@ export class DiscordIPC extends EventEmitter {
     });
 
     this.socket.on('error', (err) => {
-      this.emit('error', err);
+      if (this.listenerCount('error') > 0) {
+        this.emit('error', err);
+      }
     });
   }
 

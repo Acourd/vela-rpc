@@ -6,7 +6,7 @@
 import path from 'node:path';
 import { COGNITIVE_STATES } from '../../core/constants.js';
 import { HARNESS_IDS, HARNESSES } from '../../core/harnesses.js';
-import { formatModelName, detectGitBranch } from '../../core/antigravity-telemetry.js';
+import { detectGitBranch } from '../../core/antigravity-telemetry.js';
 import { detectDynamicModel } from '../../core/model-detector.js';
 
 export function translateKimiCodeEvent(eventType, payload = {}, cwd = process.cwd(), options = {}) {
@@ -23,12 +23,12 @@ export function translateKimiCodeEvent(eventType, payload = {}, cwd = process.cw
   else if (type === 'tool' || type === 'exec' || type === 'edit') state = COGNITIVE_STATES.TOOL_CALL;
   else if (type === 'verify' || type === 'test') state = COGNITIVE_STATES.VERIFYING;
 
-  const sessionTitle = (payload.chatTitle || payload.sessionTitle || payload.title || '').trim() || undefined;
+  const sessionTitle = (safePayload.chatTitle || safePayload.sessionTitle || safePayload.title || '').trim() || undefined;
 
   return {
     source: harness.id,
     harness: harness.id,
-    sessionId: payload.sessionId || payload.session_id || undefined,
+    sessionId: safePayload.sessionId || safePayload.session_id || undefined,
     agentName: harness.displayName,
     state,
     model,

@@ -16,10 +16,13 @@ import { fileURLToPath } from 'node:url';
 import { StateEngine, sanitizePrivacy, truncateUtf8 } from '../core/state-engine.js';
 import { resolveHarness, HARNESSES } from '../core/harnesses.js';
 import { detectDynamicModel, extractModelFromTomlOrYaml } from '../core/model-detector.js';
-import { translateClaudeEvent } from '../adapters/claude-code/hook.js';
+import { translateClaudeEvent, formatClaudeTool } from '../adapters/claude-code/hook.js';
 import { translateCodexEvent } from '../adapters/codex/adapter.js';
-import { readHermesTelemetry } from '../adapters/hermes/adapter.js';
-import { readSelectedModel, formatModelName } from '../core/antigravity-telemetry.js';
+import { translateAntigravityEvent } from '../adapters/antigravity/hook.js';
+import { translateDeepSeekEvent } from '../adapters/deepseek/adapter.js';
+import { translateKimiCodeEvent } from '../adapters/kimi-code/adapter.js';
+import { readHermesTelemetry, translateHermesEvent } from '../adapters/hermes/adapter.js';
+import { readSelectedModel, formatModelName, decodeProtoFields, parseWorkspaceUri } from '../core/antigravity-telemetry.js';
 import { readClaudeSessionModel } from '../adapters/claude-code/hook.js';
 import { AcourdDaemon } from '../core/daemon.js';
 import { AcourdClient } from '../adapters/generic-client.js';
@@ -519,6 +522,82 @@ export async function runEnterpriseHardeningTests() {
     fs.rmSync(setupHome, { recursive: true, force: true });
   }
   console.log('✓ Zero-friction setup installer, idempotent hook merge & fail-closed JSON verified');
+
+  // 7. Deep audit regression suite (ReDoS, dedup, BOM, clientId validation, UTF-8 413, adapter null-safety)
+  const tStart = performance.now();
+  sanitizePrivacy('a'.repeat(50000));
+  assert.ok(performance.now() - tStart < 250, 'sanitizePrivacy must not suffer O(n^2) ReDoS on long plain strings');
+
+  assert.ok(!sanitizePrivacy('my_api_key=supersecret999').includes('supersecret999'), 'Prefixed secret key must be redacted');
+  assert.ok(!sanitizePrivacy('xoxe-123456789012-abcdef').includes('xoxe-'), 'Slack xoxe token must be redacted');
+  assert.ok(!sanitizePrivacy('ASIA1234567890ABCDEF').includes('ASIA1234'), 'AWS ASIA STS key must be redacted');
+  assert.ok(!sanitizePrivacy('npm_123456789012345678901234567890123456').includes('npm_1234'), 'npm token must be redacted');
+
+  const dedupEng = new StateEngine({ debounceMs: 0 });
+  const rA = dedupEng.processEvent({ state: 'thinking', details: 'Same', largeText: 'H1', buttons: [{ label: 'B1', url: 'https://example.com/1' }], forceImmediate: true });
+  const rB = dedupEng.processEvent({ state: 'thinking', details: 'Same', largeText: 'H2', buttons: [{ label: 'B2', url: 'https://example.com/2' }], forceImmediate: true });
+  assert.strictEqual(rA.sent, true);
+  assert.strictEqual(rB.sent, true, 'Changing largeText or buttons must never be dropped by dedup');
+
+  assert.strictEqual(formatModelName('claude-sonnet-4-5-20250929'), 'Claude Sonnet 4.5');
+  assert.strictEqual(formatModelName('openrouter/anthropic/claude-opus-4.6:free'), 'Claude Opus 4.6');
+  assert.strictEqual(decodeProtoFields(Buffer.from([0x0a, 0x10, 0x61])).size, 0);
+  assert.strictEqual(parseWorkspaceUri('file:///%%ZZ').dir, null);
+
+  assert.strictEqual(extractModelFromTomlOrYaml('model.default = "gpt-5"', null, 'toml'), 'gpt-5');
+  assert.strictEqual(extractModelFromTomlOrYaml('[model]\nname = "gpt-5"', null, 'toml'), 'gpt-5');
+  assert.strictEqual(extractModelFromTomlOrYaml('model:\n  name: deepseek/deepseek-v4\n', null, 'yaml'), 'deepseek/deepseek-v4');
+
+  const bomHome = fs.mkdtempSync(path.join(os.tmpdir(), 'vela-bom-'));
+  try {
+    fs.mkdirSync(path.join(bomHome, '.config', 'opencode'), { recursive: true });
+    fs.writeFileSync(path.join(bomHome, '.config', 'opencode', 'opencode.json'), '\uFEFF{"model":"claude-sonnet-4.6"}', 'utf8');
+    assert.strictEqual(detectDynamicModel('opencode', {}, { homeDir: bomHome, env: {} }), 'Claude Sonnet 4.6');
+
+    fs.mkdirSync(path.join(bomHome, '.gemini', 'antigravity'), { recursive: true });
+    const detectedOnlyAg2 = detectInstalledHarnesses(bomHome).map((h) => h.id);
+    assert.ok(detectedOnlyAg2.includes('antigravity-2'), 'Antigravity 2.0 must be detected');
+    assert.ok(!detectedOnlyAg2.includes('antigravity-ide'), 'Antigravity IDE must not false-positive when only ~/.gemini/antigravity exists');
+  } finally {
+    fs.rmSync(bomHome, { recursive: true, force: true });
+  }
+
+  assert.strictEqual(translateClaudeEvent('Stop', null).harness, 'claude-code');
+  assert.strictEqual(translateClaudeEvent('PreToolUse', null).state, 'tool_call');
+  assert.strictEqual(translateHermesEvent('idle', null).harness, 'hermes');
+  assert.strictEqual(translateDeepSeekEvent('idle', null).harness, 'deepseek');
+  assert.strictEqual(translateKimiCodeEvent('idle', null).harness, 'kimi-code');
+  assert.strictEqual(translateAntigravityEvent('tool', null).state, 'tool_call');
+  assert.strictEqual(formatClaudeTool('bash', { command: 123 }), 'Terminal: terminal');
+  assert.strictEqual(formatClaudeTool('edit', { file_path: 123 }), 'Editing code');
+  assert.strictEqual(formatClaudeTool('read', { path: { bad: true } }), 'Reading code');
+
+  // Daemon byte-accurate 413 on multi-byte UTF-8 + snowflake clientId validation + alias resolution
+  const regDaemon = new AcourdDaemon({ port: 19461, pidFile: false });
+  regDaemon.configManager = { getEffective: () => ({ clientIds: { antigravity: '111111111111111111', claude: '222222222222222222' } }) };
+  assert.strictEqual(regDaemon._resolveClientId({ id: 'antigravity-2', defaultClientId: '0' }, 'antigravity-2', {}), '111111111111111111');
+  assert.strictEqual(regDaemon._resolveClientId({ id: 'antigravity-ide', defaultClientId: '0' }, 'antigravity-ide', {}), '111111111111111111');
+  assert.strictEqual(regDaemon._resolveClientId({ id: 'claude-code', defaultClientId: '0' }, 'claude-code', {}), '222222222222222222');
+  assert.strictEqual(regDaemon._resolveClientId({ id: 'codex', defaultClientId: '999999999999999999' }, 'codex', { clientId: { evil: true } }), '999999999999999999');
+
+  await regDaemon.start();
+  try {
+    const nullOrig = await fetch('http://127.0.0.1:19461/status', { headers: { Origin: 'null' } });
+    assert.strictEqual(nullOrig.status, 403, 'Origin: null must be rejected to prevent sandboxed iframe CSRF');
+    const evilOrig = await fetch('http://127.0.0.1:19461/status', { headers: { Origin: 'https://evil.example' } });
+    assert.strictEqual(evilOrig.status, 403, 'Untrusted origin must be rejected');
+    const okOrig = await fetch('http://127.0.0.1:19461/status', { headers: { Origin: 'http://127.0.0.1:3000' } });
+    assert.strictEqual(okOrig.status, 200, 'Loopback origin must be allowed');
+    const mb413 = await fetch('http://127.0.0.1:19461/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ details: '🔥'.repeat(300_000) }),
+    });
+    assert.strictEqual(mb413.status, 413, 'Multi-byte UTF-8 payload >1MB must return 413');
+  } finally {
+    await regDaemon.stop();
+  }
+  console.log('✓ Deep audit regression checks (ReDoS, dedup, BOM, clientId, UTF-8 413, null-safety) verified');
 }
 
 if (process.argv[1] && process.argv[1].endsWith('enterprise-hardening.test.js')) {

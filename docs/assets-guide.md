@@ -57,7 +57,7 @@ Si deseas crear tu propia presencia personalizada o modificar el nombre que Disc
 4. Ve a la barra lateral izquierda ➔ **Rich Presence** ➔ **Art Assets**.
 5. Pulsa en **"Add Image(s)"** y sube:
    - `antigravity_logo.png` con la clave `antigravity_logo`
-   - `claude_logo.png` con la clave `claude_code`
+   - `claude_logo.png` con la clave `claude-code`
    - Los badges de estados (`thinking`, `tool_call`, `verifying`, `swarm`, `idle`)
 6. Copia el **Application ID** de tu nueva aplicación e indícaselo a Acourd en la variable de entorno:
    ```bash

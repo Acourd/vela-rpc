@@ -118,12 +118,12 @@ export function translateHermesEvent(eventType, payload = {}, cwd = process.cwd(
     state = COGNITIVE_STATES.SWARM;
   }
 
-  const sessionTitle = (payload.chatTitle || payload.sessionTitle || payload.title || '').trim() || undefined;
+  const sessionTitle = (safePayload.chatTitle || safePayload.sessionTitle || safePayload.title || '').trim() || undefined;
 
   return {
     source: harness.id,
     harness: harness.id,
-    sessionId: payload.sessionId || payload.session_id || undefined,
+    sessionId: safePayload.sessionId || safePayload.session_id || undefined,
     agentName: harness.displayName,
     state,
     model,

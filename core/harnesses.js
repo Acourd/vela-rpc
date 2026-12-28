@@ -156,7 +156,7 @@ export function resolveHarness(payload = {}) {
   if (raw.includes('kiro')) return HARNESSES[HARNESS_IDS.KIRO];
   if (raw.includes('mistral') || raw.includes('vibe')) return HARNESSES[HARNESS_IDS.MISTRAL_VIBE];
   if (raw.includes('droid') || raw.includes('factory')) return HARNESSES[HARNESS_IDS.FACTORY_DROID];
-  if (raw.includes('amp') || raw.includes('sourcegraph')) return HARNESSES[HARNESS_IDS.AMP];
+  if (/(?:^|[^a-z0-9])amp(?:$|[^a-z0-9])/.test(raw) || raw.includes('sourcegraph')) return HARNESSES[HARNESS_IDS.AMP];
   if (raw.includes('claude')) return HARNESSES[HARNESS_IDS.CLAUDE_CODE];
   if (raw.includes('antigravity') && raw.includes('ide')) return HARNESSES[HARNESS_IDS.ANTIGRAVITY_IDE];
   return HARNESSES[HARNESS_IDS.ANTIGRAVITY_2];

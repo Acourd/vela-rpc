@@ -55,6 +55,8 @@ export function parseSetupArgs(args = []) {
       if (norm) {
         opts.iconStyle = norm;
         opts.iconStyleProvided = true;
+      } else {
+        console.warn(`⚠ Unknown icon style "${args[i + 1]}". Valid options: classic, light, titanium.`);
       }
       i += 1;
     } else if (a === '--preset' && args[i + 1]) {
@@ -75,7 +77,7 @@ export function parseSetupArgs(args = []) {
 export function detectInstalledHarnesses(homeDir = os.homedir()) {
   const checks = [
     { id: HARNESS_IDS.ANTIGRAVITY_2, paths: [path.join(homeDir, '.gemini', 'antigravity')] },
-    { id: HARNESS_IDS.ANTIGRAVITY_IDE, paths: [path.join(homeDir, '.antigravity'), path.join(homeDir, '.gemini', 'antigravity')] },
+    { id: HARNESS_IDS.ANTIGRAVITY_IDE, paths: [path.join(homeDir, '.antigravity')] },
     { id: HARNESS_IDS.CLAUDE_CODE, paths: [path.join(homeDir, '.claude')] },
     { id: HARNESS_IDS.CODEX, paths: [path.join(homeDir, '.codex')] },
     { id: HARNESS_IDS.OPENCODE, paths: [path.join(homeDir, '.config', 'opencode'), path.join(homeDir, '.opencode')] },
@@ -197,6 +199,7 @@ export function installHermesHook(homeDir = os.homedir(), dryRun = false) {
  */
 export function uninstallHooks(homeDir = os.homedir(), dryRun = false) {
   const removed = [];
+  const errors = [];
   const settingsPath = path.join(homeDir, '.claude', 'settings.json');
   if (fs.existsSync(settingsPath)) {
     try {
@@ -222,7 +225,9 @@ export function uninstallHooks(homeDir = os.homedir(), dryRun = false) {
           removed.push(settingsPath);
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      errors.push({ path: settingsPath, error: err.message });
+    }
   }
 
   for (const legacyName of ['vela-rpc', 'acourd-rpc']) {
@@ -235,7 +240,7 @@ export function uninstallHooks(homeDir = os.homedir(), dryRun = false) {
     }
   }
 
-  return { removed };
+  return errors.length > 0 ? { removed, errors } : { removed };
 }
 
 function askQuestion(rl, promptText) {
@@ -252,9 +257,9 @@ async function promptIconStyleInteractive() {
     console.log('  2) Porcelain Light  (light   — soft daylight card & crisp contrast)');
     console.log('  3) Titanium OLED    (titanium — brushed monochrome silver on pure black)');
     const answer = await askQuestion(rl, '\nSelect [1-3] (Enter for Official Dark): ');
-    if (answer === '2' || answer.toLowerCase() === 'light') return 'light';
-    if (answer === '3' || answer.toLowerCase() === 'titanium') return 'titanium';
-    return 'classic';
+    if (answer === '2') return 'light';
+    if (answer === '3') return 'titanium';
+    return normalizeIconStyle(answer) || 'classic';
   } finally {
     rl.close();
   }
@@ -300,18 +305,18 @@ export async function runSetupWizard(rawArgs = [], options = {}) {
   }
 
   console.log('\n========================================================');
-  console.log('  Vela RPC — Setup Complete');
+  console.log(opts.dryRun ? '  Vela RPC — Dry Run Preview (no files modified)' : '  Vela RPC — Setup Complete');
   console.log('========================================================');
   console.log(`Icon style:         ${iconStyle}`);
   console.log(`Preset:             ${effectiveConfig.preset || 'autonomous'}`);
   console.log(`Detected harnesses: ${detected.length > 0 ? detected.map((h) => h.displayName).join(', ') : 'none auto-detected yet'}`);
   if (claudeResult.installed) {
-    console.log(`Claude Code hooks:  ✓ wired into ${claudeResult.path}`);
+    console.log(`Claude Code hooks:  ${opts.dryRun ? '→ would wire into' : '✓ wired into'} ${claudeResult.path}`);
   } else if (claudeResult.error) {
     console.log(`Claude Code hooks:  ⚠ skipped (${claudeResult.error})`);
   }
   if (hermesResult.installed) {
-    console.log(`Hermes hook:        ✓ written to ${hermesResult.path}`);
+    console.log(`Hermes hook:        ${opts.dryRun ? '→ would write to' : '✓ written to'} ${hermesResult.path}`);
   }
   if (daemonResult) {
     console.log(`Background daemon:  ✓ ${daemonResult.spawned ? 'started' : 'already running'} on 127.0.0.1:19452`);

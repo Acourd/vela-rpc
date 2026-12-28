@@ -9,8 +9,9 @@ import { AcourdClient } from '../generic-client.js';
 import { COGNITIVE_STATES } from '../../core/constants.js';
 
 export function translateAntigravityEvent(actionName, context = {}) {
-  const project = context.project || path.basename(context.workspace || process.cwd()) || 'Antigravity Workspace';
-  const branch = context.branch || 'main';
+  const safeContext = (context && typeof context === 'object') ? context : {};
+  const project = safeContext.project || path.basename(safeContext.workspace || process.cwd()) || 'Antigravity Workspace';
+  const branch = safeContext.branch || 'main';
   const action = String(actionName || 'idle').toLowerCase();
 
   switch (action) {
@@ -22,7 +23,9 @@ export function translateAntigravityEvent(actionName, context = {}) {
         project,
         branch,
         agentName: 'Google Antigravity 2.0',
-        details: context.task ? `Intent: ${context.task.slice(0, 48)}` : 'Architectural reasoning & planning',
+        details: typeof safeContext.task === 'string' && safeContext.task
+          ? `Intent: ${safeContext.task.slice(0, 48)}`
+          : 'Architectural reasoning & planning',
         largeImage: 'antigravity_logo',
         largeText: 'Google Antigravity 2.0 • Autonomous Engine',
       };
@@ -31,13 +34,13 @@ export function translateAntigravityEvent(actionName, context = {}) {
     case 'tool_call':
     case 'edit':
     case 'command': {
-      const toolDesc = context.description || (context.tool ? `Running ${context.tool}` : 'Executing tool');
+      const toolDesc = safeContext.description || (safeContext.tool ? `Running ${safeContext.tool}` : 'Executing tool');
       return {
         state: COGNITIVE_STATES.TOOL_CALL,
         project,
         branch,
         agentName: 'Google Antigravity 2.0',
-        tool: context.tool,
+        tool: safeContext.tool,
         details: toolDesc,
         largeImage: 'antigravity_logo',
       };
@@ -46,7 +49,7 @@ export function translateAntigravityEvent(actionName, context = {}) {
     case 'swarm':
     case 'subagent':
     case 'dispatch': {
-      const agentRole = context.subagentRole || context.role || 'Worker';
+      const agentRole = safeContext.subagentRole || safeContext.role || 'Worker';
       return {
         state: COGNITIVE_STATES.SWARM,
         project,
@@ -65,7 +68,7 @@ export function translateAntigravityEvent(actionName, context = {}) {
         project,
         branch,
         agentName: 'Google Antigravity 2.0',
-        details: context.summary || 'Oracle verification (Exit Code 0)',
+        details: safeContext.summary || 'Oracle verification (Exit Code 0)',
         largeImage: 'antigravity_logo',
       };
 

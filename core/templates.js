@@ -184,9 +184,9 @@ export class ConfigManager {
     if (!this.configPath) return this.config;
     try {
       if (fs.existsSync(this.configPath)) {
-        const raw = fs.readFileSync(this.configPath, 'utf8');
+        const raw = fs.readFileSync(this.configPath, 'utf8').replace(/^\uFEFF/, '');
         const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') {
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
           this.config = { ...DEFAULT_CONFIG, ...parsed };
         }
       }
@@ -199,14 +199,19 @@ export class ConfigManager {
 
   save() {
     if (!this.configPath) return false;
+    const tmpPath = `${this.configPath}.${process.pid}.tmp`;
     try {
       const dir = path.dirname(this.configPath);
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
-      fs.writeFileSync(this.configPath, JSON.stringify(this.config, null, 2), 'utf8');
+      fs.writeFileSync(tmpPath, JSON.stringify(this.config, null, 2), 'utf8');
+      fs.renameSync(tmpPath, this.configPath);
       return true;
     } catch (_) {
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch (_) {}
       return false;
     }
   }
