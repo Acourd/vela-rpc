@@ -12,6 +12,12 @@ A lightweight local daemon in plain Node.js that broadcasts live Discord Rich Pr
 
 </div>
 
+<p align="center">
+  <img src="assets/previews/trailer_en.webp" alt="Vela RPC Studio Cut launch trailer (animated preview)" width="100%">
+  <br>
+  <sub>Interactive version with audio &amp; 9:16 portrait mode: <a href="docs/vela-rpc-v4-studio.html">docs/vela-rpc-v4-studio.html</a></sub>
+</p>
+
 ## Discord preview
 
 The preview below matches your GitHub theme automatically (Official Dark in dark mode, Porcelain Light in light mode).

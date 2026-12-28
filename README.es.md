@@ -12,6 +12,12 @@ Un daemon local ligero en Node.js puro para mostrar tu actividad de programació
 
 </div>
 
+<p align="center">
+  <img src="assets/previews/trailer_es.webp" alt="Tráiler de lanzamiento Vela RPC Studio Cut (vista animada)" width="100%">
+  <br>
+  <sub>Versión interactiva con audio y modo vertical 9:16: <a href="docs/vela-rpc-v4-studio.html">docs/vela-rpc-v4-studio.html</a></sub>
+</p>
+
 ## Vista previa en Discord
 
 La imagen principal se adapta al tema de GitHub que estés usando (Oficial Oscuro en modo oscuro, Porcelain Claro en modo claro).
